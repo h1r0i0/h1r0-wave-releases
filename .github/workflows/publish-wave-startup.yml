@@ -1,0 +1,48 @@
+name: Publish approved H1R0 Wave startup build
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-wave-startup.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: H1R0-Wave-2.0-Windows-x64-test
+          path: approved-build
+          github-token: ${{ github.token }}
+          run-id: 48381433763
+      - name: Verify the approved EXE and package the release
+        working-directory: approved-build
+        run: |
+          set -euo pipefail
+          tr -d '\r' < SHA256.txt | sha256sum --check
+          zip -q ../h1r0_wave_2.0_startup_windows_x64.zip 'h1r0 wave.exe' SHA256.txt
+          unzip -t ../h1r0_wave_2.0_startup_windows_x64.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          Обновление H1R0 Wave 2.0 для Windows 10/11 x64.
+
+          - Добавлена прозрачная фирменная заставка H1R0 при запуске.
+          - Исправлено мерцание панели истории при прокрутке.
+          - Ускорено преобразование пользовательских узоров в монохром с сохранением прозрачности.
+
+          ### Установка
+          Скачайте `h1r0_wave_2.0_startup_windows_x64.zip`, распакуйте в отдельную папку и запустите `h1r0 wave.exe`. В архиве также есть SHA-256 исполняемого файла.
+
+          Опубликован EXE из [проверенной сборки Windows x64](https://github.com/h1r0i0/h1r0-wave-releases/actions/runs/48381433763).
+          NOTES
+          gh release create wave-2.0-startup-2026-12-09 h1r0_wave_2.0_startup_windows_x64.zip \
+            --target a08e82bd372fd0169c8356a2b3950d956dd34502 \
+            --title 'H1R0 Wave 2.0 — фирменная заставка · Windows x64' \
+            --notes-file notes.md --latest
