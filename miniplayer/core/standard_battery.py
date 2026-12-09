@@ -1,4 +1,4 @@
-"""Standard HID Battery Strength only; vendor-defined bytes are never guessed."""
+"""Read standard HID Battery Strength and Battery System relative charge."""
 from dataclasses import dataclass
 import hid
 
@@ -62,7 +62,7 @@ def battery_fields(descriptor):
                 if report_type!='output' and value&3==2 and 0<bits<=32:
                     for index in range(count):
                         usage=local[min(index,len(local)-1)] if local else None
-                        if usage==0x00060020 and globals_.get(2,0)>globals_.get(1,0):
+                        if usage in (0x00060020, 0x00850064) and globals_.get(2,0)>globals_.get(1,0):
                             fields.append(BatteryField(report_type,report_id,offset+index*bits,bits,
                                                        globals_[1],globals_[2]))
                 offsets[key]=offset+count*bits

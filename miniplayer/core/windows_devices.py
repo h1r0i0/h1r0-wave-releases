@@ -51,6 +51,8 @@ def classify(name,device_class,categories):
     klass=(device_class or '').lower()
     if any(word in name for word in ('microphone','микрофон')) and not any(word in name for word in ('headset','гарнит')):
         return None
+    if 'input.game' in cats or any(word in name for word in ('gamepad','xbox controller','dualsense','dualshock','геймпад')):
+        return 'controller'
     if 'input.mouse' in cats or klass=='mouse': return 'mouse'
     if 'input.keyboard' in cats or klass=='keyboard': return 'keyboard'
     if ('audio.head' in cats or klass=='media' or
@@ -65,8 +67,11 @@ def combine_nodes(nodes):
     result=[]
     for uid,items in groups.items():
         kinds={i.get('kind') for i in items}
-        kind=next((k for k in ('mouse','keyboard','headset') if k in kinds),None)
-        if not kind: continue
+        kind=next((k for k in ('mouse','keyboard','headset','controller','other') if k in kinds),None)
+        if not kind:
+            if not any(n.get('battery') is not None for n in items):
+                continue
+            kind = 'other'
         # Prefer an actual battery endpoint, then a descriptive peripheral node.
         best=max(items,key=lambda n:(n.get('battery') is not None,n.get('kind')==kind,
                                     not n['name'].lower().startswith(('hid-','hid ','usb ')),len(n['name'])))
@@ -200,6 +205,13 @@ class WindowsDevices:
         if self.cm.CM_Get_DevNode_PropertyW(node,ct.byref(property_key),ct.byref(kind),buffer,ct.byref(size),0): return None
         return decode_property(kind.value,buffer.raw[:size.value])
 
+    def battery_level(self, node):
+        for prop in BATTERY_KEYS:
+            level = self.property(node, prop)
+            if type(level) is int and 0 <= level <= 100:
+                return level
+        return None
+
     def scan(self):
         count=ct.c_ulong()
         # CM_GETIDLIST_FILTER_PRESENT, all enumerators.
@@ -217,11 +229,21 @@ class WindowsDevices:
             kind=classify(name,klass,categories)
             container=self.property(node,CONTAINER)
             uid=container if container and container!='00000000-0000-0000-0000-000000000000' else instance.upper()
+            # Discover additional USB/HID battery properties during inventory scans.
+            # Unclassified devices without a property are skipped between scans.
+            if kind is None and instance.upper().startswith(('USB\\', 'HID\\')):
+                if self.battery_level(node) is not None:
+                    kind = 'other'
             nodes.append(dict(node=node.value,instance=instance.upper(),uid=uid,name=name,kind=kind,
                               transport='bluetooth' if instance.upper().startswith('BTH') else 'usb'))
         self.nodes=nodes
         self.by_instance={n['instance']:n for n in nodes}
         self.battery_services=interfaces('0000180f-0000-1000-8000-00805f9b34fb')
+        for path in self.battery_services:
+            endpoint = self.by_instance.get(instance_from_path(path))
+            if endpoint:
+                endpoint['transport'] = 'bluetooth'
+                endpoint['kind'] = endpoint['kind'] or 'other'
         self.next_scan=time.monotonic()+60
 
     def identity(self,path):
@@ -246,11 +268,7 @@ class WindowsDevices:
                     connected,name,kind=match
                     n.update(connection='connected' if connected else 'offline',name=name or n['name'],kind=n['kind'] or kind)
             if n['kind'] or n['transport']=='bluetooth':
-                for prop in BATTERY_KEYS:
-                    level=self.property(n['node'],prop)
-                    if type(level) is int and 0<=level<=100:
-                        n['battery']=level
-                        break
+                n['battery'] = self.battery_level(n['node'])
             rows.append(n)
         return combine_nodes(rows)
 

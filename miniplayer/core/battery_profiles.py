@@ -48,18 +48,31 @@ class BatteryProfiles:
 class BatteryResolver:
     def __init__(self,profiles):
         self.profiles=profiles
+        self.retry_after = {}
+
+    def reset_discovery(self):
+        self.retry_after.clear()
 
     def resolve(self,identity,attempts,cancel=None):
+        now = time.monotonic()
         preferred=self.profiles.method(identity)
         ordered=sorted(attempts,key=lambda item:item[0]!=preferred)
         fallback = None
         for name,read in ordered:
             if cancel and cancel.is_set(): break
-            try: value=read()
-            except Exception: continue
+            key = identity, name
+            if now < self.retry_after.get(key, 0):
+                continue
+            try:
+                value = read()
+            except Exception:
+                value = None
             if not (isinstance(value,BatteryReading) and type(value.level) is int and 0<=value.level<=100
                     and (value.charging is None or type(value.charging) is bool)):
+                if name in ('bluetooth', 'hid') and not (cancel and cancel.is_set()):
+                    self.retry_after[key] = now + 90
                 continue
+            self.retry_after.pop(key, None)
             if fallback is None:
                 fallback = (value, name)
             # A level-only Windows/Bluetooth/HID result must not permanently hide
@@ -79,7 +92,7 @@ class BatteryResolver:
 
 class PollSchedule:
     """Cheap connection checks do not trigger battery traffic on every wakeup."""
-    interval=10.0
+    interval=30.0
     def __init__(self):
         self.next_poll=0.0
         self.signature=None

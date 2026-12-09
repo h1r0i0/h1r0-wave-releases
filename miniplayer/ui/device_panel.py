@@ -20,6 +20,8 @@ def adjacent_rect(player, size, screen, gap):
 
 
 def battery_text(status, style):
+    if status.battery_band is not None:
+        return ('Пусто', 'Низкий', 'Средний', 'Полный')[status.battery_band]
     number = '—' if status.battery is None else str(status.battery)
     if style == 'percent' and status.battery is not None:
         number += '%'
@@ -29,7 +31,7 @@ def battery_text(status, style):
 def battery_color(status, theme):
     if status.charging is True:
         return QColor('#34c759')
-    if status.battery is not None and status.battery <= 20:
+    if status.battery_band in (0, 1) or status.battery is not None and status.battery <= 20:
         return QColor('#ff6464')
     return theme.P('text')
 
@@ -88,7 +90,10 @@ class DevicePanel(QWidget):
         if screen is None:
             return
         area = screen.availableGeometry()
-        size = (round(126 * w.sc), min(w.height(), area.height()))
+        statuses = self.statuses()
+        has_additional = any(s.kind in ('other', 'controller') for s in statuses)
+        height = max(w.height(), round((12 + 37 * len(statuses)) * w.sc)) if has_additional else w.height()
+        size = (round(126 * w.sc), min(height, area.height()))
         if self.attached:
             rect = QRect(*adjacent_rect(w.geometry().getRect(), size, area.getRect(), round(10 * w.sc)))
         else:
@@ -167,6 +172,15 @@ class DevicePanel(QWidget):
                 for xx in (-9, -3, 3, 9):
                     p.drawPoint(QPointF(xx, yy))
             p.drawLine(QPointF(-6, 5), QPointF(6, 5))
+        elif kind == 'controller':
+            p.drawRoundedRect(QRectF(-13, -7, 26, 14), 5, 5)
+            p.drawLine(QPointF(-9, 0), QPointF(-3, 0))
+            p.drawLine(QPointF(-6, -3), QPointF(-6, 3))
+            p.drawPoint(QPointF(5, -2))
+            p.drawPoint(QPointF(8, 2))
+        elif kind == 'other':
+            p.drawRoundedRect(QRectF(-10, -8, 19, 16), 3, 3)
+            p.drawLine(QPointF(11, -3), QPointF(11, 3))
         else:
             path = QPainterPath(QPointF(-11, 3))
             path.cubicTo(-11, -16, 11, -16, 11, 3)
@@ -193,7 +207,7 @@ class DevicePanel(QWidget):
                     path.lineTo(bx + xx, y + yy)
                 path.closeSubpath()
                 p.fillPath(path, ink)
-        if style == 'percent':
+        if style == 'percent' or status.battery_band is not None:
             label(battery_text(status, style), x + width/2, color)
             return
         body = QRectF(x, y - 12, width - 4, 24)
@@ -236,6 +250,9 @@ class DevicePanel(QWidget):
         if not statuses:
             w.fonts.text(p, 'Выберите', width/2, height/2 - 7, w.fonts.small, th.P('sub'), center=True)
             w.fonts.text(p, 'устройства', width/2, height/2 + 7, w.fonts.small, th.P('sub'), center=True)
+        if any(s.kind in ('other', 'controller') for s in statuses):
+            # Keep rows readable on small displays; the tooltip lists every device.
+            statuses = statuses[:max(1, int((height - 12) / 32))]
         row_h = (height - 12) / max(1, len(statuses))
         for i, status in enumerate(statuses):
             cy = 6 + row_h * (i + .5)

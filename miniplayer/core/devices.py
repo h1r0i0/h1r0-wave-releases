@@ -7,6 +7,7 @@ import uuid
 
 import hid
 from .standard_battery import StandardHidReader
+from .xinput_battery import XInputBattery
 from .windows_devices import WindowsDevices, instance_from_path
 from .battery_profiles import BatteryProfiles, BatteryReading, BatteryResolver, PollSchedule
 from ..settings import CFG_DIR
@@ -24,6 +25,7 @@ class DeviceStatus:
     note: str = ''
     uid: str = ''
     provider: str = ''
+    battery_band: int | None = None
 
     @property
     def label(self):
@@ -33,7 +35,7 @@ class DeviceStatus:
             return 'Приёмник'
         if self.connection == 'unknown':
             return 'Связь неизвестна'
-        return {'wired': 'USB', 'radio': '2.4 ГГц', 'bluetooth': 'Bluetooth'}.get(self.transport, 'USB')
+        return {'xinput': 'XInput', 'wired': 'USB', 'radio': '2.4 ГГц', 'bluetooth': 'Bluetooth'}.get(self.transport, 'USB')
 
 
 EMPTY = (DeviceStatus('mouse', 'Мышь'), DeviceStatus('keyboard', 'Клавиатура'),
@@ -55,6 +57,8 @@ def choose_devices(candidates, preferences):
                 s.name.startswith(('WLmouse','VGN')) and s.connection!='offline',s.battery is not None,
                 s.connection=='connected')))
         else: chosen.append(empty)
+    chosen.extend(s for s in candidates if s.kind in ('other', 'controller')
+                  and (s.battery is not None or s.battery_band is not None))
     return tuple(chosen)
 
 
@@ -186,14 +190,16 @@ class DeviceReader:
         self._inventory_at = 0
         self.system=WindowsDevices()
         self.standard=StandardHidReader()
+        self.xinput = XInputBattery()
         self.candidates=()
         self.preferences={}
         self._scan_changed=True
         self.resolver=BatteryResolver(profiles or BatteryProfiles(Path(CFG_DIR)/'device-methods.json'))
 
-    def inventory(self):
-        signature = interface_signature()
+    def inventory(self, signature):
         now = time.monotonic()
+        if signature != self._signature:
+            self.resolver.reset_discovery()
         if signature != self._signature or now - self._inventory_at > 60:
             self._inventory = hid.enumerate()
             self._signature, self._inventory_at = signature, now
@@ -234,7 +240,8 @@ class DeviceReader:
             level,charge=read_wlmouse(infos,cancel)
             return BatteryReading(level,charge,True) if level is not None else None
         attempts=[('windows',windows)]
-        if status.transport=='bluetooth': attempts.append(('bluetooth',bluetooth))
+        if status.transport=='bluetooth' and status.connection!='offline':
+            attempts.append(('bluetooth',bluetooth))
         if infos: attempts.append(('hid',lambda:self._hid_reading(infos,cancel)))
         if any(i['vendor_id']==0x36A7 and i['product_id'] in (0xA880,0xA881) for i in infos):
             attempts.append(('wlmouse',wlmouse))
@@ -250,9 +257,9 @@ class DeviceReader:
         note='Показание Windows; связь не подтверждена.' if connection=='unknown' else 'Статус зарядки не передаётся.' if value.charging is None else ''
         return replace(status,battery=value.level,charging=value.charging,connection=connection,note=note,provider=label)
 
-    def poll(self, cancel=None):
+    def poll(self, cancel=None, signature=None):
         cancel=cancel or threading.Event()
-        inventory=self.inventory()
+        inventory=self.inventory(signature)
         try:
             records=self.system.poll(cancel,self._scan_changed)
             self._scan_changed=False
@@ -284,7 +291,8 @@ class DeviceReader:
             elif status is None:
                 kind=('mouse' if any((i['usage_page'],i['usage'])==(1,2) for i in infos) else
                       'keyboard' if any((i['usage_page'],i['usage'])==(1,6) for i in infos) else
-                      'headset' if any(word in lower for word in ('headset','headphone','graphite')) else None)
+                      'headset' if any(word in lower for word in ('headset','headphone','graphite')) else
+                      'other' if any(i['usage_page'] in (0x84, 0x85) for i in infos) else None)
                 if kind: status=DeviceStatus(kind,name or kind,'bluetooth' if bt else 'usb','unknown',uid=uid)
             if status:
                 # A HID child may be a Bluetooth device even though its path starts with HID.
@@ -293,7 +301,15 @@ class DeviceReader:
                 candidates[uid]=status
         for uid,status in tuple(candidates.items()):
             if cancel.is_set(): break
+            if status.connection == 'offline':
+                continue
             candidates[uid]=self._resolve(status,groups.get(uid,[]),system.get(uid),cancel)
+        for slot, band in self.xinput.levels(cancel):
+            uid = f'xinput:{slot}'
+            candidates[uid] = DeviceStatus(
+                'controller', f'Геймпад XInput {slot + 1}', 'xinput', 'connected',
+                note='XInput передаёт уровень, без точного процента.',
+                uid=uid, provider='XInput', battery_band=band)
         self.candidates=tuple(candidates.values())
         return choose_devices(self.candidates,self.preferences)
 
@@ -344,15 +360,17 @@ class DeviceService:
                     signature=None
                 if self.schedule.due(time.monotonic(),signature,force):
                     try:
-                        snapshot=self.reader.poll(self._stop)
+                        snapshot=self.reader.poll(self._stop,signature)
                     except Exception:
                         snapshot=tuple(DeviceStatus(s.kind,s.name,note='Не удалось прочитать статус.') for s in EMPTY)
                     candidates=getattr(self.reader,'candidates',())
+                    if candidates:
+                        snapshot=choose_devices(candidates,self.reader.preferences)
                     if self.enabled and (snapshot!=self.snapshot or candidates!=self.candidates):
                         self.snapshot=snapshot
                         self.candidates=candidates
                         self.revision+=1
-            self._wake.wait(5 if self.enabled else None)
+            self._wake.wait(10 if self.enabled else None)
 
     def stop(self):
         self.enabled = False
