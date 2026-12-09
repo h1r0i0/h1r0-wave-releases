@@ -1,0 +1,39 @@
+name: H1R0 Wave Windows test build
+on:
+  push:
+    branches: [h1r0-wave-2.0-startup-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install build dependencies
+        run: python -m pip install PySide6-Essentials PySide6-Addons numpy pycaw comtypes hidapi winrt-Windows.Media.Control winrt-Windows.Storage.Streams pyinstaller
+      - name: Check startup imports
+        run: python -c "import main; from miniplayer.ui.window import Player"
+      - name: Build EXE
+        run: ./build-windows.ps1
+      - name: Verify bundled branding
+        shell: pwsh
+        run: |
+          $listing = pyi-archive_viewer -l 'dist/h1r0 wave.exe' | Out-String
+          if ($LASTEXITCODE -ne 0 -or !$listing.Contains('H1R0_Startup_Transparent.webm') -or !$listing.Contains('H1R0_Startup_Transparent.frames.zip')) {
+            throw 'Splash assets missing from EXE'
+          }
+          $sha = (Get-FileHash -Algorithm SHA256 'dist/h1r0 wave.exe').Hash.ToLower()
+          "$sha  h1r0 wave.exe" | Set-Content 'dist/SHA256.txt'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H1R0-Wave-2.0-Windows-x64-test
+          path: |
+            dist/h1r0 wave.exe
+            dist/SHA256.txt
+          if-no-files-found: error
