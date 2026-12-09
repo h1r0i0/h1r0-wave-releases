@@ -1,0 +1,3 @@
+H1R0 Wave 2.0 (wave-2.0-2026-11-22). miniplayer/ source and assets/ recovered byte for byte from the published executable. main.py taken from the November 18 source archive and verified by comparing compiled code objects. Build tooling and uninstaller source are outside this snapshot. Python syntax checked; no rebuild performed.
+
+Local update: added H1R0 splash, fixed history fade and optimized grayscale conversion. The provenance above describes the original release snapshot.
