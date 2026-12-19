@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import colorsys
+import tempfile
 import time
 
 from .config import APP_NAME, DEFAULTS
@@ -55,12 +56,24 @@ def load_settings():
 
 
 def save_settings(cfg):
+    temp = None
     try:
         os.makedirs(CFG_DIR, exist_ok=True)
-        with open(CFG_FILE, "w", encoding="utf-8") as f:
+        # Close the complete file before replacing the profile on Windows.
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CFG_DIR,
+                                         prefix="settings-", suffix=".tmp", delete=False) as f:
+            temp = f.name
             json.dump(cfg, f, ensure_ascii=False)
+        os.replace(temp, CFG_FILE)
+        temp = None
     except Exception:
         pass
+    finally:
+        if temp is not None:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
 
 
 def load_history():
