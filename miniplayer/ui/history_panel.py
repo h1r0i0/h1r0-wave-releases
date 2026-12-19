@@ -13,6 +13,9 @@ HISTORY_H = 354
 ROW_TOP = 94
 ROW_STEP = 41
 VISIBLE_ROWS = 6
+BUTTON_MARGIN = 14
+BUTTON_TOP = ROW_TOP - 18
+BUTTON_HEIGHT = 37
 
 
 class HistoryPanel:
@@ -22,10 +25,14 @@ class HistoryPanel:
         self.track_font = win.fonts.make(12,True)
 
     def hit(self, x, y):
-        if ROW_TOP - 18 <= y < ROW_TOP + VISIBLE_ROWS * ROW_STEP:
-            row = int((y - ROW_TOP + 18) // ROW_STEP) + self.win.history_scroll
-            if row < len(load_history()):
-                return f"history:{row}"
+        if not BUTTON_MARGIN <= x < W - BUTTON_MARGIN:
+            return None
+        visible, offset = divmod(y - BUTTON_TOP, ROW_STEP)
+        if not (0 <= visible < VISIBLE_ROWS and offset < BUTTON_HEIGHT):
+            return None
+        row = int(visible) + self.win.history_scroll
+        if 0 <= row < len(load_history()):
+            return f"history:{row}"
         return None
 
     def draw(self, p, opacity=1.0):
@@ -43,7 +50,9 @@ class HistoryPanel:
             y = ROW_TOP + visible * ROW_STEP
             key = row.get("event_id") or (row.get("title"), row.get("artist"), row.get("app_id"))
             selected=key==w.history_selection
-            paint_button(p,QRectF(14,y-18,W-28,37),w,w.hover==f'history:{index}',selected,key=f'history:{index}')
+            rect = QRectF(BUTTON_MARGIN, BUTTON_TOP + visible * ROW_STEP,
+                          W - 2 * BUTTON_MARGIN, BUTTON_HEIGHT)
+            paint_button(p,rect,w,w.hover==f'history:{index}',selected,key=f'history:{index}')
             title = ellipsize(str(row.get("title", "")), f.fm(self.track_font), W - 94)
             details = str(row.get("artist", ""))
             if row.get("source_label"):
