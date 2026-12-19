@@ -1,0 +1,9 @@
+test_decode_all_original_frames (test_splash_sequence.SplashSequenceTests.test_decode_all_original_frames) ... ok
+test_delayed_tick_skips_old_frames_and_preserves_next (test_splash_sequence.SplashSequenceTests.test_delayed_tick_skips_old_frames_and_preserves_next) ... ok
+test_empty_queue_has_bounded_wait (test_splash_sequence.SplashSequenceTests.test_empty_queue_has_bounded_wait) ... ok
+test_failed_decode_exits_without_waiting (test_splash_sequence.SplashSequenceTests.test_failed_decode_exits_without_waiting) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.921s
+
+OK
