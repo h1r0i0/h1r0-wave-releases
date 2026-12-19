@@ -66,7 +66,7 @@ class DevicePanel(QWidget):
         if enabled and not self._enabled:
             self.attached = True
         self._enabled = enabled
-        visible = enabled and w.isVisible() and not w.hidden_by_user and not w.closing
+        visible = enabled and w.isVisible() and not w.isMinimized() and not w.hidden_by_user and not w.closing
         self.service.set_enabled(visible)
         if not visible:
             self.animating = False

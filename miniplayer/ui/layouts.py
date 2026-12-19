@@ -44,6 +44,27 @@ def get_layout(shape):
     return PLAYER_LAYOUTS.get(str(shape or "horizontal").lower(), PLAYER_LAYOUTS["horizontal"])
 
 
+def volume_reveal(shape, expand):
+    start = .65 if shape == 'vertical' else .89
+    return max(0., min(1., (expand - start) / (1 - start)))
+
+
+def control_layout(shape, width):
+    """Keep hit targets and painted controls aligned as the card widens."""
+    layout = get_layout(shape)
+    if shape == 'horizontal' or width >= layout['width']:
+        return layout
+    delta = layout['width'] - width
+    result = dict(layout, width=width)
+    for key in ('progress', 'volume'):
+        left, right, y = layout[key]
+        result[key] = left, max(left + 1, right - delta), y
+    center = width / 2
+    spacing = min(layout['buttons']['next'] - layout['buttons']['play'], center - 24)
+    result['buttons'] = {'prev': center - spacing, 'play': center, 'next': center + spacing}
+    return result
+
+
 def card_rect(shape, expand, panel_progress=0.0, panel_height=None):
     """Return the animated visible-card bounds in logical host-window coordinates."""
     name = str(shape or "horizontal").lower()
@@ -84,6 +105,7 @@ def equalizer_rects(shape, expand, now, playing, chips=0.0, levels=None):
     """Stable bar identities morph continuously between compact and open layouts."""
     t = max(0.0, min(1.0, expand))
     count = {'horizontal': 18, 'square': 24, 'vertical': 28}.get(shape, 18)
+    vertical_t = 1 - (1 - t)**3 if shape == 'vertical' else t
     rectangles = []
     for i in range(count):
         wave = (math.sin(now * (4.8 + i * 0.025) + i * 0.43) + 1) / 2 if playing else 0.18 + (i % 5) * 0.07
@@ -109,5 +131,16 @@ def equalizer_rects(shape, expand, now, playing, chips=0.0, levels=None):
             cell = 312 / count
             height = 4 + wave * 18
             opened = (34 + i * cell + 1, 234 - height, cell - 2, height)
-        rectangles.append(tuple(a + (b - a) * t for a, b in zip(compact, opened)))
+        # Move the portrait spectrum below the volume row before it fades in.
+        x, y, width, height = (a + (b - a) * factor for a, b, factor in
+                               zip(compact, opened, (t, vertical_t, t, vertical_t)))
+        if shape == 'square':
+            # Use the free lower margin during the transition. Preserve endpoints.
+            y += 26 * t * (1 - t)
+            # Keep the peak below the volume knob even at maximum input.
+            clearance = 180 + 45 * min(1., max(0., (t - .70) / .19))
+            if t >= .70 and y < clearance:
+                height -= clearance - y
+                y = clearance
+        rectangles.append((x, y, width, height))
     return rectangles

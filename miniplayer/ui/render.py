@@ -11,7 +11,7 @@ from ..core.state import state
 from ..utils import ellipsize, fmt
 from .anim import ease, smooth
 from .customization import effect_scale, paint_effect
-from .layouts import equalizer_rects, get_layout, header_geometry
+from .layouts import control_layout, volume_reveal, equalizer_rects, get_layout, header_geometry
 from .theme import RED, WHITE, mixc, qc
 
 NoPen = Qt.PenStyle.NoPen
@@ -66,7 +66,7 @@ class Renderer:
 
         w.pattern_layer.paint(p,QRectF(card_x,card_y,card_w,h),w.cfg,th.lt>.5)
 
-        if w.history_open:
+        if w.showing_history:
             # The history owns the top area; don't paint the current track behind its header.
             pass
         elif w.settings_open:
@@ -84,7 +84,7 @@ class Renderer:
         self._corner_buttons(p, card_x, card_w)
         self._controls(p, (1.0 - smooth(w.es * 2.2)) * smooth((w.e - 0.35) / 0.65), w.visible_card_rect)
         panel_opacity = smooth((w.es - 0.35) / 0.65) * w.ctl
-        if w.history_open:
+        if w.showing_history:
             w.history_panel.draw(p, panel_opacity)
         else:
             w.panel.draw(p, panel_opacity)
@@ -291,6 +291,7 @@ class Renderer:
         layout = get_layout(shape)
         panel_mode = w.settings_open or w.history_open or w.es > 0.02
         if shape != "horizontal" and not panel_mode:
+            layout = control_layout(shape, card_rect[2])
             self._controls_shaped(p, layout, v_scale, card_rect[0], card_rect, shape)
             return
         ctl = w.ctl * v_scale
@@ -521,7 +522,8 @@ class Renderer:
 
         x0, x1, vy = layout["volume"]
         x0, x1 = x0 + offset, x1 + offset
-        v = ctl * self.reveal(vy + 10)
+        # Reveal volume only once the moving spectrum has passed the row.
+        v = ctl * self.reveal(vy + 10) * smooth(volume_reveal(shape, w.e))
         if v > 0.01:
             p.setOpacity(v)
             ok = w.vol_ok

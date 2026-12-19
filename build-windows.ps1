@@ -6,6 +6,8 @@ try {
         --add-data 'assets;assets' --collect-submodules winrt `
         --collect-submodules pycaw main.py
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
+    python package_wave.py
+    if ($LASTEXITCODE -ne 0) { throw "Portable packaging failed" }
 } finally {
     Pop-Location
 }

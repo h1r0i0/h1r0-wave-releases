@@ -52,9 +52,12 @@ class InteractionMotion:
         if key and self.effect != "none":
             self.pulses[key]=0.;self.origins[key]=point
     def configure(self,cfg):
-        self.effect=cfg.get("button_effect","press")
+        effect = cfg.get("button_effect", "press")
+        if effect != self.effect:
+            self.pulses.clear()
+            self.origins.clear()
+            self.effect = effect
         self.speed=max(.5,min(2.,cfg.get("effect_speed",100)/100))
-        if self.effect=="none":self.pulses.clear();self.origins.clear()
     def level(self,key):return self.hovered.get(key,0.)
     def pulse(self,key):
         age=self.pulses.get(key)
