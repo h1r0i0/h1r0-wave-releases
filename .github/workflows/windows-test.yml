@@ -1,7 +1,9 @@
 name: H1R0 Wave Windows test build
 on:
   push:
-    branches: [h1r0-wave-2.0-startup-test, h1r0-battery-and-likes]
+    branches: [h1r0-wave-2.0-startup-test, h1r0-battery-and-likes, development]
+  pull_request:
+    branches: [development]
   workflow_dispatch:
 permissions:
   contents: read
