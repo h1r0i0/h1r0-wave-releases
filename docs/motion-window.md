@@ -8,3 +8,7 @@ Linux isolated Player methods (AST, substituted native calls). Initial five fail
 * Delayed image after an empty OBS publication at the same version previously never scaled. Invalidate cache on decode. Expect blank, PNG, then no redundant bytes.
 
 Next test real Windows taskbar, tray, drag interruption, OBS and panel transitions on mixed DPI. No frame-time or physical acceptance. Both streaks 0/10.
+
+## WAVE-006-CLIP · P1 · follow-up to 59843a1
+
+Linux Qt 5.15.15 compatibility raster with the #15 fixture, light/dark. At 50% portrait and 75% square, end time, progress and buttons exceeded card width and spectrum crossed the volume row. Use instantaneous width for paint, hit, drag and seek. Adjust spectrum path and volume reveal, keeping fully open and closed geometry. Supervisor found residual square peak y=213.44 at 90%. Strengthened regression failed, then passed after limiting peak height to keep y>=225 during reveal. Three layout tests PASS, 6006 sampled spectrum states had positive bar heights. Player methods isolated with Qt 5 image encoding 7/7 PASS. Renderer raster tests 2/2 PASS. Of 36 PNG pairs only intermediate square and portrait stages differed. Physical retest still required, including multiple sources, high audio levels, reversal, mixed DPI and reduced motion.

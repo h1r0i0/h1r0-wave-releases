@@ -11,7 +11,7 @@ from ..core.state import state
 from ..utils import ellipsize, fmt
 from .anim import ease, smooth
 from .customization import effect_scale, paint_effect
-from .layouts import equalizer_rects, get_layout, header_geometry
+from .layouts import control_layout, volume_reveal, equalizer_rects, get_layout, header_geometry
 from .theme import RED, WHITE, mixc, qc
 
 NoPen = Qt.PenStyle.NoPen
@@ -291,6 +291,7 @@ class Renderer:
         layout = get_layout(shape)
         panel_mode = w.settings_open or w.history_open or w.es > 0.02
         if shape != "horizontal" and not panel_mode:
+            layout = control_layout(shape, card_rect[2])
             self._controls_shaped(p, layout, v_scale, card_rect[0], card_rect, shape)
             return
         ctl = w.ctl * v_scale
@@ -521,7 +522,8 @@ class Renderer:
 
         x0, x1, vy = layout["volume"]
         x0, x1 = x0 + offset, x1 + offset
-        v = ctl * self.reveal(vy + 10)
+        # Reveal volume only once the moving spectrum has passed the row.
+        v = ctl * self.reveal(vy + 10) * smooth(volume_reveal(shape, w.e))
         if v > 0.01:
             p.setOpacity(v)
             ok = w.vol_ok

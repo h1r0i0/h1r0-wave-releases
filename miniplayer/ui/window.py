@@ -28,7 +28,7 @@ from .hotkey import GlobalHotkey
 from .shortcuts import ShortcutManager
 from ..core.obs_overlay import OverlayServer, overlay_payload
 from ..core.spectrum import SpectrumService
-from .layouts import card_rect, get_layout
+from .layouts import card_rect, control_layout, get_layout, volume_reveal
 from .placement import nearest_corner, place_card
 from .render import Renderer
 from .settings_panel import SettingsPanel
@@ -568,7 +568,7 @@ class Player(QWidget):
         if self.e < 0.85 or self.ctl < 0.5:
             return None
         shape = self.cfg.get("shape", "horizontal")
-        layout = get_layout(shape)
+        layout = control_layout(shape, self.visible_card_rect[2])
         panel_mode = self.settings_open or self.history_open or self.es > 0.02
         rect = card_rect(shape, self.e, self.es,
                          HISTORY_H if self.history_open else SETTINGS_H)
@@ -589,7 +589,8 @@ class Player(QWidget):
             return None
         shaped_controls = shape != "horizontal" and not panel_mode
         speaker_y=layout['volume'][2] if shaped_controls else VOL_Y
-        if abs(x-(x_offset+24))<=13 and abs(y-speaker_y)<=12:
+        volume_active = not shaped_controls or volume_reveal(shape, self.e) >= .5
+        if volume_active and abs(x-(x_offset+24))<=13 and abs(y-speaker_y)<=12:
             return 'mute'
         if shaped_controls:
             by = layout["buttons_y"]
@@ -601,7 +602,7 @@ class Player(QWidget):
             if abs(y - py) <= 9 and x_offset + x0 - 6 <= x <= x_offset + x1 + 6:
                 return "prog"
             x0, x1, vy = layout["volume"]
-            if abs(y - vy) <= 9 and x_offset + x0 - 6 <= x <= x_offset + x1 + 6:
+            if volume_active and abs(y - vy) <= 9 and x_offset + x0 - 6 <= x <= x_offset + x1 + 6:
                 return "vol"
         else:
             for b in self.buttons:
@@ -628,7 +629,7 @@ class Player(QWidget):
     def _progress_bounds(self):
         shape = self.cfg.get("shape", "horizontal")
         if shape != "horizontal" and not (self.settings_open or self.history_open or self.es > 0.02):
-            layout = get_layout(self.cfg.get("shape"))
+            layout = control_layout(shape, self.visible_card_rect[2])
             offset = self.visible_card_rect[0]
             return offset + layout["progress"][0], offset + layout["progress"][1]
         return PX0, PX1
@@ -636,7 +637,7 @@ class Player(QWidget):
     def _volume_bounds(self):
         shape = self.cfg.get("shape", "horizontal")
         if shape != "horizontal" and not (self.settings_open or self.history_open or self.es > 0.02):
-            layout = get_layout(self.cfg.get("shape"))
+            layout = control_layout(shape, self.visible_card_rect[2])
             offset = self.visible_card_rect[0]
             return offset + layout["volume"][0], offset + layout["volume"][1]
         return VX0, VX1

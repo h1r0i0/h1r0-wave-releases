@@ -11,6 +11,7 @@ class WindowMotionTests(unittest.TestCase):
     def setUp(self):
         self.w = w = Mock()
         w.cfg = {}
+        w.visible_card_rect = (0., 0., 380., 354.)
         w.isMinimized.return_value = False
         w.hidden_by_user = w.closing = w.shutdown_started = False
         w.motion = anim.InteractionMotion()
