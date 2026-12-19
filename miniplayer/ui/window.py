@@ -5,7 +5,7 @@ import time
 import secrets
 from ctypes import wintypes
 
-from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QPoint, QRect, Qt, QTimer
+from PySide6.QtCore import QEvent, QByteArray, QBuffer, QIODevice, QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication, QImage, QPainter, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -28,7 +28,7 @@ from .hotkey import GlobalHotkey
 from .shortcuts import ShortcutManager
 from ..core.obs_overlay import OverlayServer, overlay_payload
 from ..core.spectrum import SpectrumService
-from .layouts import card_rect, get_layout
+from .layouts import card_rect, control_layout, get_layout, volume_reveal
 from .placement import nearest_corner, place_card
 from .render import Renderer
 from .settings_panel import SettingsPanel
@@ -209,10 +209,7 @@ class Player(QWidget):
             self.setToolTip('Горячие клавиши заняты. Клик сквозь виджет недоступен.')
         else:
             self.setToolTip('')
-        self.hover = None
-        self.click_hint_visible = False
-        self.dragging = self.seeking = self.vol_drag = False
-        self.sl_drag = self.drag_button = self.drag_last_global = None
+        self._cancel_interaction()
         if self.cfg.get('click_through'):
             self.settings_open = self.history_open = False
             self.leave_t = -100.0
@@ -359,12 +356,46 @@ class Player(QWidget):
         except Exception:
             log_exc("taskbar")
 
+    def _cancel_interaction(self):
+        # Mouse release can be lost when the native window disappears.
+        self.hover = None
+        self.click_hint_visible = False
+        self.dragging = self.seeking = self.vol_drag = False
+        self.sl_drag = self.drag_button = self.drag_last_global = None
+        self.sl_tmp.clear()
+        self.card_hovered = False
+        self.motion = anim.InteractionMotion()
+        self.motion.configure(self.cfg)
+        for button in self.buttons:
+            button['h'] = button['pop'] = 0.
+        self.unsetCursor()
+
+    def _resume_window(self):
+        self.last = time.perf_counter()
+        self.dirty = True
+        self._set_timer_interval(FRAME_MS)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and hasattr(self, 'timer'):
+            if self.isMinimized():
+                self._cancel_interaction()
+                self.device_panel.sync()
+            elif not self.hidden_by_user and not self.shutdown_started:
+                self._resume_window()
+
     def toggle_visible(self):
-        if self.hidden_by_user:
+        if self.closing or self.shutdown_started:
+            return
+        if self.hidden_by_user or self.isMinimized():
             self.hidden_by_user = False
-            self.show()
-            self.dirty = True
+            if self.isMinimized():
+                self.showNormal()
+            else:
+                self.show()
+            self._resume_window()
         else:
+            self._cancel_interaction()
             self.hidden_by_user = True
             self.hide()
         self.device_panel.sync()
@@ -374,9 +405,8 @@ class Player(QWidget):
         if self.cfg.get('click_through'):
             self.cfg['click_through'] = False
             self.change('click_through')
-        if self.hidden_by_user:
-            self.hidden_by_user = False
-            self.show()
+        if self.hidden_by_user or self.isMinimized():
+            self.toggle_visible()
         self.settings_open = True
         self.history_open = False
         self.leave_t = time.perf_counter() + 5.0
@@ -519,6 +549,7 @@ class Player(QWidget):
                 tile = img = None
         if tile is None:                                    # без обложки цвет берём из названия
             self.theme.set_hs(hash_hue(self.key or ("", "")), 0.65)
+        self._obs_cover_key = None  # Decoding can finish after the first blank publication.
         self.cur_img = img
         self.cv_from = self.cv_to
         self.cv_to = tile
@@ -526,11 +557,18 @@ class Player(QWidget):
         self.cv_k = 0.0
 
     # ====================== мышь ======================
+    @property
+    def showing_history(self):
+        # _clamp_to_monitor retains the outgoing panel until its fade is over.
+        return self.history_open or (
+            not self.settings_open and self.es > .35
+            and getattr(self, '_panel_height', None) == HISTORY_H)
+
     def hit(self, x, y):
         if self.e < 0.85 or self.ctl < 0.5:
             return None
         shape = self.cfg.get("shape", "horizontal")
-        layout = get_layout(shape)
+        layout = control_layout(shape, self.visible_card_rect[2])
         panel_mode = self.settings_open or self.history_open or self.es > 0.02
         rect = card_rect(shape, self.e, self.es,
                          HISTORY_H if self.history_open else SETTINGS_H)
@@ -545,13 +583,14 @@ class Player(QWidget):
             return "history_toggle"
         if self.history_open and self.es > 0.85:
             return self.history_panel.hit(x, y)
-        if self.es > 0.85:
+        if self.settings_open and self.es > 0.85:
             return self.panel.hit(x, y)
         if self.es > 0.05:
             return None
         shaped_controls = shape != "horizontal" and not panel_mode
         speaker_y=layout['volume'][2] if shaped_controls else VOL_Y
-        if abs(x-(x_offset+24))<=13 and abs(y-speaker_y)<=12:
+        volume_active = not shaped_controls or volume_reveal(shape, self.e) >= .5
+        if volume_active and abs(x-(x_offset+24))<=13 and abs(y-speaker_y)<=12:
             return 'mute'
         if shaped_controls:
             by = layout["buttons_y"]
@@ -563,7 +602,7 @@ class Player(QWidget):
             if abs(y - py) <= 9 and x_offset + x0 - 6 <= x <= x_offset + x1 + 6:
                 return "prog"
             x0, x1, vy = layout["volume"]
-            if abs(y - vy) <= 9 and x_offset + x0 - 6 <= x <= x_offset + x1 + 6:
+            if volume_active and abs(y - vy) <= 9 and x_offset + x0 - 6 <= x <= x_offset + x1 + 6:
                 return "vol"
         else:
             for b in self.buttons:
@@ -590,7 +629,7 @@ class Player(QWidget):
     def _progress_bounds(self):
         shape = self.cfg.get("shape", "horizontal")
         if shape != "horizontal" and not (self.settings_open or self.history_open or self.es > 0.02):
-            layout = get_layout(self.cfg.get("shape"))
+            layout = control_layout(shape, self.visible_card_rect[2])
             offset = self.visible_card_rect[0]
             return offset + layout["progress"][0], offset + layout["progress"][1]
         return PX0, PX1
@@ -598,7 +637,7 @@ class Player(QWidget):
     def _volume_bounds(self):
         shape = self.cfg.get("shape", "horizontal")
         if shape != "horizontal" and not (self.settings_open or self.history_open or self.es > 0.02):
-            layout = get_layout(self.cfg.get("shape"))
+            layout = control_layout(shape, self.visible_card_rect[2])
             offset = self.visible_card_rect[0]
             return offset + layout["volume"][0], offset + layout["volume"][1]
         return VX0, VX1
@@ -857,15 +896,16 @@ class Player(QWidget):
         return dirty
 
     def _tick(self):
+        background = self.hidden_by_user or (self.isMinimized() and not self.closing)
         live_spectrum=bool(self.cfg.get('equalizer_real',True) and self.cfg.get('equalizer',True)
-                           and self.isVisible() and not self.hidden_by_user and not self.closing
+                           and self.isVisible() and not background and not self.closing
                            and not self.settings_open and not self.history_open and self.es<.02
                            and QApplication.instance().platformName()=='windows')
         self.spectrum.set_enabled(live_spectrum)
         self.publish_obs(time.perf_counter())
-        if self.settings_open and self.panel.section=='audio_devices' and self.es>.98:
+        if not background and self.settings_open and self.panel.section=='audio_devices' and self.es>.98:
             self.panel.audio.refresh()
-        if self.hidden_by_user:                  # окно скрыто через трей: рисовать не нужно,
+        if background:
             state['fast'] = False
             self.device_panel.sync()
             now = time.perf_counter()            # но трек, обложка и цвета должны обновляться (для трея)
