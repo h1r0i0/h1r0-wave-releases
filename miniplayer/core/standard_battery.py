@@ -59,7 +59,8 @@ def battery_fields(descriptor):
                 local=list(usages)
                 if usage_min is not None and usage_max is not None and 0<=usage_max-usage_min<=4096:
                     local.extend(range(usage_min,usage_max+1))
-                if report_type!='output' and value&3==2 and 0<bits<=32:
+                # Main flags must be Data, Variable, Absolute. A delta is not a level.
+                if report_type!='output' and (value & 7) == 2 and 0<bits<=32:
                     for index in range(count):
                         usage=local[min(index,len(local)-1)] if local else None
                         if usage in (0x00060020, 0x00850064) and globals_.get(2,0)>globals_.get(1,0):
