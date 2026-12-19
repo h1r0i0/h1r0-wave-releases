@@ -66,7 +66,7 @@ class Renderer:
 
         w.pattern_layer.paint(p,QRectF(card_x,card_y,card_w,h),w.cfg,th.lt>.5)
 
-        if w.history_open:
+        if w.showing_history:
             # The history owns the top area; don't paint the current track behind its header.
             pass
         elif w.settings_open:
@@ -84,7 +84,7 @@ class Renderer:
         self._corner_buttons(p, card_x, card_w)
         self._controls(p, (1.0 - smooth(w.es * 2.2)) * smooth((w.e - 0.35) / 0.65), w.visible_card_rect)
         panel_opacity = smooth((w.es - 0.35) / 0.65) * w.ctl
-        if w.history_open:
+        if w.showing_history:
             w.history_panel.draw(p, panel_opacity)
         else:
             w.panel.draw(p, panel_opacity)
