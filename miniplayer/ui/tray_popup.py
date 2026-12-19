@@ -66,6 +66,10 @@ class TrayPopup(QWidget):
         self.setFixedSize(round(PW * self.sc), round(PH * self.sc))
         self._img = None                               # пересоберём обложку под текущий масштаб
         self.hv = {n: 0.0 for n in NAMES}
+        self.tile = None
+        self.hover = None
+        self.unsetCursor()
+        self.pop = {n: 0.0 for n in NAMES}
         self.pk = 1.0 if state["playing"] else 0.0
 
         screen = QGuiApplication.screenAt(pos) or QGuiApplication.primaryScreen()
@@ -107,11 +111,12 @@ class TrayPopup(QWidget):
         try:
             now = time.perf_counter()
             anim.set_dt(clamp(now - self.last, 0.001, 0.05))
+            # Include the first tick crossing the deadline, even after a delayed frame.
+            if self.last - self.t0 < 0.18:
+                k = anim.ease((now - self.t0) / 0.18)
+                self.setWindowOpacity(k)
+                self.move(self.base.x(), self.base.y() + round(10 * self.dir * (1 - k)))
             self.last = now
-            t = (now - self.t0) / 0.18
-            k = anim.ease(t)
-            self.setWindowOpacity(k)
-            self.move(self.base.x(), self.base.y() + round(10 * self.dir * (1 - k)))
             for n in NAMES:
                 self.hv[n] = anim.lerp_to(self.hv[n], 1.0 if self.hover == n else 0.0, 16)
                 self.pop[n] = anim.decay(self.pop[n], 11)
